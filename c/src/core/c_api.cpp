@@ -159,6 +159,37 @@ extern "C" cuvsError_t cuvsResourcesSetStreamPool(cuvsResources_t res, size_t nu
   });
 }
 
+extern "C" cuvsError_t cuvsResourcesGetStreamPoolSize(cuvsResources_t res, size_t* pool_size)
+{
+  return cuvs::core::translate_exceptions([=] {
+    if (res == 0 || pool_size == nullptr) {
+      throw std::invalid_argument("resources handle and pool size output must not be null");
+    }
+    auto res_ptr = reinterpret_cast<raft::resources*>(res);
+    // get_stream_pool_size throws on a handle that never registered a stream pool factory.
+    *pool_size   = res_ptr->has_resource_factory(raft::resource::resource_type::CUDA_STREAM_POOL)
+                     ? raft::resource::get_stream_pool_size(*res_ptr)
+                     : 0;
+  });
+}
+
+extern "C" cuvsError_t cuvsResourcesGetStreamPoolStream(cuvsResources_t res,
+                                                        size_t index,
+                                                        cudaStream_t* stream)
+{
+  return cuvs::core::translate_exceptions([=] {
+    if (res == 0 || stream == nullptr) {
+      throw std::invalid_argument("resources handle and stream output must not be null");
+    }
+    auto res_ptr = reinterpret_cast<raft::resources*>(res);
+    size_t size  = res_ptr->has_resource_factory(raft::resource::resource_type::CUDA_STREAM_POOL)
+                     ? raft::resource::get_stream_pool_size(*res_ptr)
+                     : 0;
+    if (index >= size) { throw std::out_of_range("stream pool index must be less than pool size"); }
+    *stream = raft::resource::get_stream_from_stream_pool(*res_ptr, index).get();
+  });
+}
+
 extern "C" cuvsError_t cuvsResourcesSetWorkspacePool(cuvsResources_t res, size_t initial_size_bytes)
 {
   return cuvs::core::translate_exceptions([=] {
