@@ -1,5 +1,46 @@
 # cuVS: Vector Search and Clustering on the GPU
 
+## Algeon fork
+
+This branch, `algeon-26.12`, is upstream cuVS `v26.12.00` plus the changes below
+([diff](https://github.com/algeon-dev/cuvs/compare/v26.12.00...algeon-dev:cuvs:algeon-26.12)).
+Upstream `v26.12.00` added `cuvsResourcesSetStreamPool` (NVIDIA/cuvs#2642) and fixed the
+expanded L2 clamp for distinct rows with equal norms (NVIDIA/cuvs#2841), so the fork no longer
+carries either.
+
+Features (C API):
+
+- `cuvsSelectKBatched` in `c/include/cuvs/selection/select_k.h` selects the `k` smallest or
+  largest values of every row of a batch, with optional sorting. Upstream `cuvsSelectK` takes one
+  row and selects the smallest only.
+- `cuvsResourcesGetStreamPoolSize` and `cuvsResourcesGetStreamPoolStream` in
+  `c/include/cuvs/core/c_api.h` report the size of the RAFT stream pool that
+  `cuvsResourcesSetStreamPool` installs and borrow its streams, so a caller can route the device
+  allocations RAFT issues on those streams.
+- `cuvsGetLastErrorKind` and `cuvsErrorKind_t` classify `rmm::bad_alloc` as device and
+  `std::bad_alloc` as host out-of-memory at the C API exception boundary, without parsing the
+  message text.
+
+Bug fixes:
+
+- `cpp/cmake/patches/raft-lanczos-invariant-subspace.diff`, applied to RAFT `v26.12.00` by
+  `cpp/cmake/thirdparty/get_raft.cmake`, replaces the absolute `1e-7` and `1e-6` clamps in the
+  Lanczos solver with a DGKS reorthogonalization test and restarts from a random orthogonal
+  vector when the Krylov space becomes invariant. Without it, spectral clustering on graphs with
+  few distinct eigenvalues returns arbitrary partitions or fails to converge.
+
+Build:
+
+- KvikIO is linked statically into `libcuvs.so` with `--exclude-libs,libkvikio.a` and left out of
+  the cuVS export set. The installed package then needs no KvikIO package from its consumers, and
+  `libcudf.so` remains the only library that exports KvikIO symbols. Only the shared-only build
+  (`CUVS_COMPILE_DYNAMIC_ONLY`) is supported this way.
+- `get_raft.cmake` pins RAFT to the `v26.12.00` tag instead of the `release/26.12` branch, so the
+  RAFT patch always applies to the source it was generated from.
+- cuTile kernels for `sm_90` are built only with CUDA 13.3 or newer, the first `tileiras` with an
+  `sm_90` target, as upstream already does for `sm_103` and `sm_107`. Below 13.3, fused 1-NN on
+  `sm_90` uses the non-cuTile kernels.
+
 
 ## Contents
 
