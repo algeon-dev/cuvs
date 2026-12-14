@@ -1164,11 +1164,17 @@ if(NOT BUILD_CPU_ONLY)
   endblock()
 
   include(cmake/modules/generate_cutile_kernels.cmake)
-  # Tile IR supports sm_103 starting with version 13.1 and sm_107 starting with 13.4. Conservatively
-  # gate by the CUDA compiler version, as in the existing sm_107 support.
+  # Tile IR supports sm_103 starting with version 13.1, sm_90 starting with 13.3 and sm_107 starting
+  # with 13.4. Conservatively gate by the CUDA compiler version, as in the existing sm_107 support.
+  set(CUVS_CUTILE_SM90_ENABLED 0)
   set(CUVS_CUTILE_SM103_ENABLED 0)
   set(CUVS_CUTILE_SM107_ENABLED 0)
   set(CUVS_CUTILE_EXCLUDED_GPU_CODES "")
+  if(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 13.3)
+    set(CUVS_CUTILE_SM90_ENABLED 1)
+  else()
+    list(APPEND CUVS_CUTILE_EXCLUDED_GPU_CODES "sm_90")
+  endif()
   if(CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 13.1)
     set(CUVS_CUTILE_SM103_ENABLED 1)
   else()
@@ -1608,6 +1614,7 @@ if(NOT BUILD_CPU_ONLY)
   target_compile_definitions(
     cuvs_objs
     PRIVATE CUVS_CUTILE_ENABLED=${CUVS_CUTILE_ENABLED}
+            CUVS_CUTILE_SM90_ENABLED=${CUVS_CUTILE_SM90_ENABLED}
             CUVS_CUTILE_SM103_ENABLED=${CUVS_CUTILE_SM103_ENABLED}
             CUVS_CUTILE_SM107_ENABLED=${CUVS_CUTILE_SM107_ENABLED}
             $<$<BOOL:${BUILD_CAGRA_HNSWLIB}>:CUVS_BUILD_CAGRA_HNSWLIB>

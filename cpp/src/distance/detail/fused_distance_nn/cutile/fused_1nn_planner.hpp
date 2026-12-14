@@ -65,7 +65,9 @@ struct Fused1nnTilePlanner : cuvs::detail::jit_lto::TileAlgorithmPlanner {
     using cuvs::detail::jit_lto::cutile_arch_12_0;
     using cuvs::detail::jit_lto::cutile_arch_8_0;
     using cuvs::detail::jit_lto::cutile_arch_8_6;
+#if CUVS_CUTILE_SM90_ENABLED
     using cuvs::detail::jit_lto::cutile_arch_9_0;
+#endif
 
     constexpr bool is_relaxed = std::is_same_v<AbiTag, cutile_abi_relaxed>;
     constexpr bool is_float   = std::is_same_v<DataTag, cuvs::neighbors::detail::tag_f>;
@@ -85,6 +87,7 @@ struct Fused1nnTilePlanner : cuvs::detail::jit_lto::TileAlgorithmPlanner {
                          std::conditional_t<is_relaxed,
                                             fused_1nn_matrix_tile_h_cutile_arch_8_6_relaxed,
                                             fused_1nn_matrix_tile_h_cutile_arch_8_6_strict>>;
+#if CUVS_CUTILE_SM90_ENABLED
     using Tile90 =
       std::conditional_t<is_float,
                          std::conditional_t<is_relaxed,
@@ -93,6 +96,7 @@ struct Fused1nnTilePlanner : cuvs::detail::jit_lto::TileAlgorithmPlanner {
                          std::conditional_t<is_relaxed,
                                             fused_1nn_matrix_tile_h_cutile_arch_9_0_relaxed,
                                             fused_1nn_matrix_tile_h_cutile_arch_9_0_strict>>;
+#endif
     using Tile100 =
       std::conditional_t<is_float,
                          std::conditional_t<is_relaxed,
@@ -124,8 +128,10 @@ struct Fused1nnTilePlanner : cuvs::detail::jit_lto::TileAlgorithmPlanner {
       fragment_tag_fused_1nn_cubin<DataTag, IndexTag, Tile80, AbiTag, cutile_arch_8_0>>();
     this->add_static_fragment<
       fragment_tag_fused_1nn_cubin<DataTag, IndexTag, Tile86, AbiTag, cutile_arch_8_6>>();
+#if CUVS_CUTILE_SM90_ENABLED
     this->add_static_fragment<
       fragment_tag_fused_1nn_cubin<DataTag, IndexTag, Tile90, AbiTag, cutile_arch_9_0>>();
+#endif
     this->add_static_fragment<
       fragment_tag_fused_1nn_cubin<DataTag, IndexTag, Tile100, AbiTag, cutile_arch_10_0>>();
 #if CUVS_CUTILE_SM103_ENABLED
@@ -179,10 +185,13 @@ struct Fused1nnTilePlanner<DataT, cutile_abi_high_dim>
     using cuvs::detail::jit_lto::cutile_arch_10_7;
 #endif
     using cuvs::detail::jit_lto::cutile_arch_12_0;
+#if CUVS_CUTILE_SM90_ENABLED
     using cuvs::detail::jit_lto::cutile_arch_9_0;
+#endif
 
     constexpr bool is_float = std::is_same_v<DataTag, cuvs::neighbors::detail::tag_f>;
 
+#if CUVS_CUTILE_SM90_ENABLED
     if constexpr (is_float) {
       this->add_static_fragment<
         fragment_tag_fused_1nn_cubin<DataTag,
@@ -198,6 +207,7 @@ struct Fused1nnTilePlanner<DataT, cutile_abi_high_dim>
                                      cutile_abi_high_dim,
                                      cutile_arch_9_0>>();
     }
+#endif
 
     if constexpr (is_float) {
       this->add_static_fragment<

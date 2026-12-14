@@ -9,6 +9,10 @@
 #define CUVS_CUTILE_ENABLED 0
 #endif
 
+#ifndef CUVS_CUTILE_SM90_ENABLED
+#define CUVS_CUTILE_SM90_ENABLED 0
+#endif
+
 #ifndef CUVS_CUTILE_SM103_ENABLED
 #define CUVS_CUTILE_SM103_ENABLED 0
 #endif
@@ -32,10 +36,12 @@ struct cutile_arch_8_6 {
   static constexpr int cc_minor = 6;
 };
 
+#if CUVS_CUTILE_SM90_ENABLED
 struct cutile_arch_9_0 {
   static constexpr int cc_major = 9;
   static constexpr int cc_minor = 0;
 };
+#endif
 
 struct cutile_arch_10_0 {
   static constexpr int cc_major = 10;
@@ -63,7 +69,8 @@ struct cutile_arch_12_0 {
 
 inline bool is_embedded_cubin_arch(int cc_major, int cc_minor)
 {
-  return (cc_major == 8 && (cc_minor == 0 || cc_minor == 6)) || (cc_major == 9 && cc_minor == 0) ||
+  return (cc_major == 8 && (cc_minor == 0 || cc_minor == 6)) ||
+         (CUVS_CUTILE_SM90_ENABLED && cc_major == 9 && cc_minor == 0) ||
          (cc_major == 10 && cc_minor == 0) ||
          (CUVS_CUTILE_SM103_ENABLED && cc_major == 10 && cc_minor == 3) ||
          (CUVS_CUTILE_SM107_ENABLED && cc_major == 10 && cc_minor == 7) ||
