@@ -1703,8 +1703,10 @@ if(NOT BUILD_CPU_ONLY)
              $<$<BOOL:${CUVS_NVTX}>:CUDA::nvtx3>
       PRIVATE $<TARGET_NAME_IF_EXISTS:OpenMP::OpenMP_CXX> $<COMPILE_ONLY:nvidia::cutlass::cutlass>
               $<COMPILE_ONLY:cuco::cuco> CUDA::nvJitLink CUDA::nvrtc rtcx::rtcx kvikio::kvikio
-      INTERFACE $<LINK_ONLY:kvikio::kvikio>
     )
+    # The static KvikIO must not export its symbols from libcuvs.so, where they would interpose on
+    # the KvikIO that libcudf.so exports.
+    target_link_options(cuvs PRIVATE "LINKER:--exclude-libs,libkvikio.a")
 
   endif()
 

@@ -15,15 +15,13 @@ function(find_and_configure_kvikio)
 
   # ----------------------------------------------------------------------------
   # KvikIO provides the GPUDirect Storage (cuFile) and POSIX file I/O backends used by the CAGRA
-  # ACE disk-mode build. cuVS consumes it privately, while installed cuVS targets retain it as a
-  # link-only dependency. At runtime package managers provide both the shared library and its CMake
-  # package configuration.
+  # ACE disk-mode build. Algeon links a static KvikIO into libcuvs.so with its symbols hidden, so
+  # the installed cuVS package names no KvikIO dependency and libcudf.so stays the only library
+  # that exports KvikIO symbols to the process.
   # ----------------------------------------------------------------------------
   rapids_cpm_find(
     kvikio ${PKG_VERSION}
     GLOBAL_TARGETS kvikio::kvikio
-    BUILD_EXPORT_SET cuvs-exports
-    INSTALL_EXPORT_SET cuvs-exports
     CPM_ARGS
     EXCLUDE_FROM_ALL TRUE
     GIT_REPOSITORY https://github.com/${PKG_FORK}/kvikio.git
@@ -35,6 +33,7 @@ function(find_and_configure_kvikio)
       "KvikIO_BUILD_EXAMPLES OFF"
       "KvikIO_BUILD_NSYS_PLUGIN OFF"
       "KvikIO_REMOTE_SUPPORT OFF"
+      "BUILD_SHARED_LIBS OFF"
   )
 endfunction()
 
