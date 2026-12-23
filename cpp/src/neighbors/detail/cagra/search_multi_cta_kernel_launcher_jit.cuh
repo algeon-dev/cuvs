@@ -59,7 +59,7 @@ void select_and_run(const dataset_descriptor_host<DataT, IndexT, DistanceT>& dat
                     cudaStream_t stream)
 {
   const auto filter_payload      = extract_cagra_sample_filter<SourceIndexT>(sample_filter, stream);
-  const uint32_t query_id_offset = filter_payload.query_id_offset;
+  const uint32_t query_id_offset = filter_payload.filter.query_id_offset;
 
   std::shared_ptr<rtcx::algorithm_launcher> launcher =
     make_cagra_multi_cta_jit_launcher<DataT,
@@ -144,7 +144,7 @@ void select_and_run(const dataset_descriptor_host<DataT, IndexT, DistanceT>& dat
                           num_executed_iterations,
                           static_cast<IndexT>(graph.extent(0)),
                           query_id_offset,
-                          filter_payload);
+                          filter_payload.filter);
     },
     kernel.handle);
 }

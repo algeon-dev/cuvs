@@ -43,9 +43,10 @@ Bug fixes:
 - An IVF-PQ search selects its kernel by metric. The kernel cache of a `raft::resources` ignored the
   metric, so a cosine search after an inner product search of the same shape, or the reverse,
   returned distances that were one too low.
-- The device copy of a CAGRA filter payload is cached for the life of the process and no longer
-  freed by a static destructor. That free used a stream which was already destroyed, so a process
-  that had run a filtered search could crash at its exit.
+- The device copy of a CAGRA filter payload is freed after the launch of the kernels that read it.
+  A cache kept one copy for each filter address for the life of the process, 512 bytes of device
+  memory outside the memory resource for almost every search. Its static destructor also freed
+  them on streams that were already destroyed, so a process could crash at its exit.
 
 Build:
 
