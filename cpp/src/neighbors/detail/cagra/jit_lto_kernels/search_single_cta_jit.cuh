@@ -14,11 +14,8 @@
 #include "../topk_by_radix.cuh"
 #include "../utils.hpp"
 
-#include <raft/core/operators.hpp>      // For raft::shfl_xor
 #include <raft/util/integer_utils.hpp>  // For raft::round_up_safe
 #include <raft/util/pow2_utils.cuh>
-
-#include <cub/warp/warp_scan.cuh>
 
 #include <cuda/atomic>
 #include <cuda/std/atomic>
@@ -137,9 +134,12 @@ RAFT_DEVICE_INLINE_FUNCTION void search_core(
   // A flag for filtering.
   auto filter_flag = terminate_flag;
 
+  // topk_ws[0] tells the radix sort the largest distance of the last itopk list. It is reset when the
+  // filter takes nodes out of that list, because the list then admits larger distances again.
+  constexpr std::uint32_t no_distance_hint = ~0u;
   if (threadIdx.x == 0) {
     terminate_flag[0] = 0;
-    topk_ws[0]        = ~0u;
+    topk_ws[0]        = no_distance_hint;
   }
 
   // Init hashmap
@@ -208,15 +208,9 @@ RAFT_DEVICE_INLINE_FUNCTION void search_core(
 
       // topk with bitonic sort
       _CLK_START();
-      // For JIT version, we always check filter_flag at runtime since sample_filter is extern
-      if (*filter_flag != 0) {
-        // Move the filtered out index to the end of the itopk list
-        for (unsigned i = 0; i < search_width; i++) {
-          move_invalid_to_end_of_list(
-            result_indices_buffer, result_distances_buffer, internal_topk);
-        }
-        if (threadIdx.x == 0) { *terminate_flag = 0; }
-      }
+      // For JIT version, we always check filter_flag at runtime since sample_filter is extern.
+      // A filtered out parent leaves a hole, so the itopk list is no longer sorted.
+      const bool sort_itopk = (iter == 0) || (*filter_flag != 0);
       topk_by_bitonic_sort_and_merge<BITONIC_SORT_AND_MERGE_MULTI_WARPS>(
         result_distances_buffer,
         result_indices_buffer,
@@ -227,11 +221,16 @@ RAFT_DEVICE_INLINE_FUNCTION void search_core(
         max_candidates,
         search_width * graph_degree,
         topk_ws,
-        (iter == 0));
+        sort_itopk);
       __syncthreads();
       _CLK_REC(clk_topk);
     } else {
       _CLK_START();
+      if (*filter_flag != 0) {
+        __syncthreads();
+        if (threadIdx.x == 0) { topk_ws[0] = no_distance_hint; }
+        __syncthreads();
+      }
       // topk with radix block sort
       topk_by_radix_sort<IndexT>{}(max_itopk,
                                    internal_topk,
@@ -256,6 +255,9 @@ RAFT_DEVICE_INLINE_FUNCTION void search_core(
     __syncthreads();
 
     if (iter + 1 == max_iteration) { break; }
+
+    // The filter shares this flag, and only a missing parent may end the search.
+    if (threadIdx.x == 0) { *terminate_flag = 0; }
 
     // pick up next parents
     if (threadIdx.x < 32) {
@@ -326,7 +328,11 @@ RAFT_DEVICE_INLINE_FUNCTION void search_core(
   constexpr IndexT index_msb_1_mask = utils::gen_index_msb_1_mask<IndexT>::value;
   const IndexT invalid_index        = utils::get_max_value<IndexT>();
 
-  for (unsigned i = threadIdx.x; i < internal_topk + search_width * graph_degree; i += blockDim.x) {
+  // Every thread must have read the shared flag at the end of the loop before it is reset.
+  __syncthreads();
+  if (threadIdx.x == 0) { *filter_flag = 0; }
+  __syncthreads();
+  for (unsigned i = threadIdx.x; i < internal_topk; i += blockDim.x) {
     const auto node_id = result_indices_buffer[i] & ~index_msb_1_mask;
     if (node_id != (invalid_index & ~index_msb_1_mask) &&
         !sample_filter<SourceIndexT>(query_id + query_id_offset,
@@ -334,64 +340,48 @@ RAFT_DEVICE_INLINE_FUNCTION void search_core(
                                      filter_payload.sample_filter_data())) {
       result_distances_buffer[i] = utils::get_max_value<DistanceT>();
       result_indices_buffer[i]   = invalid_index;
+      *filter_flag               = 1;
     }
   }
-
   __syncthreads();
-  // Move invalid index items to the end of the buffer without sorting the entire buffer
-  using scan_op_t    = cub::WarpScan<unsigned>;
-  auto& temp_storage = *reinterpret_cast<typename scan_op_t::TempStorage*>(smem_work_ptr);
 
-  constexpr std::uint32_t warp_size = 32;
-  if (threadIdx.x < warp_size) {
-    std::uint32_t num_found_valid = 0;
-    for (std::uint32_t buffer_offset = 0; buffer_offset < internal_topk;
-         buffer_offset += warp_size) {
-      const auto src_position = buffer_offset + threadIdx.x;
-      const std::uint32_t is_valid_index =
-        (result_indices_buffer[src_position] & (~index_msb_1_mask)) == invalid_index ? 0 : 1;
-      std::uint32_t new_position;
-      scan_op_t(temp_storage).InclusiveSum(is_valid_index, new_position);
-      if (is_valid_index) {
-        const auto dst_position               = num_found_valid + (new_position - 1);
-        result_indices_buffer[dst_position]   = result_indices_buffer[src_position];
-        result_distances_buffer[dst_position] = result_distances_buffer[src_position];
-      }
-
-      num_found_valid += new_position;
-      for (std::uint32_t offset = (warp_size >> 1); offset > 0; offset >>= 1) {
-        const auto v = raft::shfl_xor(num_found_valid, offset);
-        if ((threadIdx.x & offset) == 0) { num_found_valid = v; }
-      }
-
-      if (num_found_valid >= top_k) { break; }
+  if (*filter_flag != 0) {
+    // The removed entries leave holes, so the itopk list is sorted again. The last sort already
+    // took the nearest candidates into the list, and a second merge would add them twice.
+    for (unsigned i = internal_topk + threadIdx.x; i < internal_topk + search_width * graph_degree;
+         i += blockDim.x) {
+      result_distances_buffer[i] = utils::get_max_value<DistanceT>();
+      result_indices_buffer[i]   = invalid_index;
     }
-
-    if (num_found_valid < top_k) {
-      for (std::uint32_t i = num_found_valid + threadIdx.x; i < internal_topk; i += warp_size) {
-        result_indices_buffer[i]   = invalid_index;
-        result_distances_buffer[i] = utils::get_max_value<DistanceT>();
-      }
-    }
-  }
-
-  // If the sufficient number of valid indexes are not in the internal topk, pick up from the
-  // candidate list.
-  if (top_k > internal_topk || result_indices_buffer[top_k - 1] == invalid_index) {
+    if (threadIdx.x == 0) { topk_ws[0] = no_distance_hint; }
     __syncthreads();
-    topk_by_bitonic_sort_and_merge<BITONIC_SORT_AND_MERGE_MULTI_WARPS>(
-      result_distances_buffer,
-      result_indices_buffer,
-      max_itopk,
-      internal_topk,
-      result_distances_buffer + internal_topk,
-      result_indices_buffer + internal_topk,
-      max_candidates,
-      search_width * graph_degree,
-      topk_ws,
-      (iter == 0));
+    if constexpr (TOPK_BY_BITONIC_SORT) {
+      topk_by_bitonic_sort_and_merge<BITONIC_SORT_AND_MERGE_MULTI_WARPS>(
+        result_distances_buffer,
+        result_indices_buffer,
+        max_itopk,
+        internal_topk,
+        result_distances_buffer + internal_topk,
+        result_indices_buffer + internal_topk,
+        max_candidates,
+        search_width * graph_degree,
+        topk_ws,
+        true);
+    } else {
+      topk_by_radix_sort<IndexT>{}(max_itopk,
+                                   internal_topk,
+                                   result_buffer_size,
+                                   reinterpret_cast<std::uint32_t*>(result_distances_buffer),
+                                   result_indices_buffer,
+                                   reinterpret_cast<std::uint32_t*>(result_distances_buffer),
+                                   result_indices_buffer,
+                                   nullptr,
+                                   topk_ws,
+                                   true,
+                                   smem_work_ptr);
+    }
+    __syncthreads();
   }
-  __syncthreads();
 
   // NB: The indices pointer is tagged with its element size.
   const uint32_t index_element_tag = result_indices_ptr & 0x3;
