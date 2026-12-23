@@ -183,8 +183,10 @@ template <typename FilterT>
 template <typename PayloadT>
 void* get_cagra_device_payload(PayloadT payload, cudaStream_t stream)
 {
-  static cagra_device_payload_owner<PayloadT> owner;
-  return owner.dev_ptr(payload, stream);
+  // Never destroyed: the streams that the cached payloads were allocated on, and the CUDA runtime,
+  // can be gone when static objects are destroyed at the end of the process.
+  static auto* const owner = new cagra_device_payload_owner<PayloadT>;
+  return owner->dev_ptr(payload, stream);
 }
 
 template <typename SourceIndexT, typename FilterT>
