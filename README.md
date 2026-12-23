@@ -40,6 +40,9 @@ Bug fixes:
   memory order, which is not its sort order, and could return a node twice. With more than 256
   candidates per iteration, the first removed node also ended the search. The multi-kernel search
   could return a node twice, because its last sort read candidates that the list already held.
+- An IVF-PQ search selects its kernel by metric. The kernel cache of a `raft::resources` ignored the
+  metric, so a cosine search after an inner product search of the same shape, or the reverse,
+  returned distances that were one too low.
 - The device copy of a CAGRA filter payload is cached for the life of the process and no longer
   freed by a static destructor. That free used a stream which was already destroyed, so a process
   that had run a filtered search could crash at its exit.
