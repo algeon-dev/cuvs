@@ -7,6 +7,7 @@
 
 #include <cuvs/core/c_api.h>
 #include <cuvs/distance/distance.h>
+#include <cuvs/neighbors/common.h>
 #include <dlpack/dlpack.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -539,6 +540,29 @@ CUVS_EXPORT cuvsError_t cuvsIvfPqSearch(cuvsResources_t res,
                             DLManagedTensor* queries,
                             DLManagedTensor* neighbors,
                             DLManagedTensor* distances);
+
+/**
+ * @brief Search an IVF-PQ index for the nearest rows that a filter keeps.
+ *
+ * The tensors follow `cuvsIvfPqSearch`. A query for which the probed lists hold fewer than `k`
+ * kept rows receives placeholder neighbors with an infinite distance in the remaining slots.
+ *
+ * @param[in] res cuvsResources_t opaque C handle
+ * @param[in] search_params cuvsIvfPqSearchParams_t used to search IVF-PQ index
+ * @param[in] index cuvsIvfPqIndex which has been returned by `cuvsIvfPqBuild`
+ * @param[in] queries DLManagedTensor* queries dataset to search
+ * @param[out] neighbors DLManagedTensor* output `k` neighbors for queries
+ * @param[out] distances DLManagedTensor* output `k` distances for queries
+ * @param[in] filter cuvsFilter of type NO_FILTER, or BITSET with one bit per indexed row, where a
+ * set bit keeps the row
+ */
+CUVS_EXPORT cuvsError_t cuvsIvfPqSearchWithFilter(cuvsResources_t res,
+                                                  cuvsIvfPqSearchParams_t search_params,
+                                                  cuvsIvfPqIndex_t index,
+                                                  DLManagedTensor* queries,
+                                                  DLManagedTensor* neighbors,
+                                                  DLManagedTensor* distances,
+                                                  cuvsFilter filter);
 /**
  * @}
  */
