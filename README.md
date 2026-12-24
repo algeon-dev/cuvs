@@ -20,6 +20,8 @@ Features (C API):
 - `cuvsGetLastErrorKind` and `cuvsErrorKind_t` classify `rmm::bad_alloc` as device and
   `std::bad_alloc` as host out-of-memory at the C API exception boundary, without parsing the
   message text.
+- `cuvsIvfPqSearchWithFilter` in `c/include/cuvs/neighbors/ivf_pq.h` takes the `cuvsFilter` that
+  the CAGRA and IVF-Flat searches take. Upstream `cuvsIvfPqSearch` has no filter argument.
 
 Bug fixes:
 
@@ -33,6 +35,18 @@ Bug fixes:
   out-of-memory, leaked the index and the device memory it had allocated.
 - `ivf::list` rethrows the allocator's `std::bad_alloc` after logging it. It raised
   `raft::logic_error`, so `cuvsGetLastErrorKind` could not report an exhausted device.
+- A filtered CAGRA search returns up to `k` distinct nodes in order. The single-CTA search left
+  the nodes that the filter removed as missing results in the top `k`, shifted the sorted list in
+  memory order, which is not its sort order, and could return a node twice. With more than 256
+  candidates per iteration, the first removed node also ended the search. The multi-kernel search
+  could return a node twice, because its last sort read candidates that the list already held.
+- An IVF-PQ search selects its kernel by metric. The kernel cache of a `raft::resources` ignored the
+  metric, so a cosine search after an inner product search of the same shape, or the reverse,
+  returned distances that were one too low.
+- The device copy of a CAGRA filter payload is freed after the launch of the kernels that read it.
+  A cache kept one copy for each filter address for the life of the process, 512 bytes of device
+  memory outside the memory resource for almost every search. Its static destructor also freed
+  them on streams that were already destroyed, so a process could crash at its exit.
 
 Build:
 

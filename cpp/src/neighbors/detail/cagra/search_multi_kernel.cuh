@@ -620,12 +620,11 @@ struct search
 
     if constexpr (!std::is_same<SAMPLE_FILTER_T,
                                 cuvs::neighbors::filtering::none_sample_filter>::value) {
-      // Remove parent bit in search results
-      remove_parent_bit(num_queries,
-                        result_buffer_size,
-                        result_indices.data() + (iter & 0x1) * itopk_size,
-                        result_buffer_allocation_size,
-                        stream);
+      // Remove parent bit in search results. The last sort already took the nearest candidates into
+      // the itopk list, so only that list is filtered and sorted again. Sorting the candidates with
+      // it would add them twice.
+      remove_parent_bit(
+        num_queries, itopk_size, result_indices_ptr, result_buffer_allocation_size, stream);
 
       std::shared_ptr<rtcx::algorithm_launcher> apply_filter_launcher =
         make_cagra_apply_filter_jit_launcher<DATA_T,
@@ -637,25 +636,27 @@ struct search
 
       apply_filter_jit<INDEX_T, DISTANCE_T, SourceIndexT, SAMPLE_FILTER_T>(
         source_indices_ptr,
-        result_indices.data() + (iter & 0x1) * itopk_size,
-        result_distances.data() + (iter & 0x1) * itopk_size,
+        result_indices_ptr,
+        result_distances_ptr,
         result_buffer_allocation_size,
-        result_buffer_size,
+        itopk_size,
         num_queries,
         0,
         sample_filter,
         stream,
         apply_filter_launcher);
 
+      auto filtered_indices_ptr   = result_indices_ptr;
+      auto filtered_distances_ptr = result_distances_ptr;
       result_indices_ptr   = result_indices.data() + (1 - (iter & 0x1)) * result_buffer_size;
       result_distances_ptr = result_distances.data() + (1 - (iter & 0x1)) * result_buffer_size;
       _find_topk(res,
                  itopk_size,
                  num_queries,
-                 result_buffer_size,
-                 result_distances.data() + (iter & 0x1) * itopk_size,
+                 itopk_size,
+                 filtered_distances_ptr,
                  result_buffer_allocation_size,
-                 result_indices.data() + (iter & 0x1) * itopk_size,
+                 filtered_indices_ptr,
                  result_buffer_allocation_size,
                  result_distances_ptr,
                  result_buffer_allocation_size,

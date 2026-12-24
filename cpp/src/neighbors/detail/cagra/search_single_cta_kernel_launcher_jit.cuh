@@ -506,7 +506,7 @@ struct alignas(kCacheLineBytes) persistent_runner_jit_t : public persistent_runn
   rmm::device_uvector<index_type> hashmap;
   std::atomic<std::chrono::time_point<std::chrono::system_clock>> last_touch;
   uint64_t param_hash;
-  cagra_sample_filter<SourceIndexT> filter_payload;
+  cagra_sample_filter_owner<SourceIndexT> filter_payload;
 
   static inline auto calculate_parameter_hash(
     std::reference_wrapper<const dataset_descriptor_host<DataT, IndexT, DistanceT>> dataset_desc,
@@ -625,7 +625,7 @@ struct alignas(kCacheLineBytes) persistent_runner_jit_t : public persistent_runn
                                           bitonic_sort_and_merge_multi_warps))
   {
     this->filter_payload = extract_cagra_sample_filter<SourceIndexT>(sample_filter, stream);
-    const uint32_t query_id_offset = filter_payload.query_id_offset;
+    const uint32_t query_id_offset = filter_payload.filter.query_id_offset;
 
     // set kernel launch parameters
     dim3 gs = calc_coop_grid_size(block_size, smem_size, persistent_device_usage);
@@ -714,7 +714,7 @@ struct alignas(kCacheLineBytes) persistent_runner_jit_t : public persistent_runn
       query_id_offset,
       dev_desc,
       static_cast<IndexT>(graph.extent(0)),
-      filter_payload);
+      filter_payload.filter);
 
     last_touch.store(std::chrono::system_clock::now(), std::memory_order_relaxed);
   }
@@ -815,9 +815,6 @@ void select_and_run(
   const SourceIndexT* source_indices_ptr =
     source_indices.has_value() ? source_indices->data_handle() : nullptr;
 
-  const auto filter_payload      = extract_cagra_sample_filter<SourceIndexT>(sample_filter, stream);
-  const uint32_t query_id_offset = filter_payload.query_id_offset;
-
   // Use common logic to compute launch config
   auto config             = compute_launch_config(num_itopk_candidates, ps.itopk_size, block_size);
   uint32_t max_candidates = config.max_candidates;
@@ -873,6 +870,9 @@ void select_and_run(
         false /* persistent */,
         make_cagra_sample_filter_udf_fragment<SourceIndexT>(sample_filter));
     if (!launcher) { RAFT_FAIL("Failed to get JIT launcher for CAGRA search kernel"); }
+
+    const auto filter_payload = extract_cagra_sample_filter<SourceIndexT>(sample_filter, stream);
+    const uint32_t query_id_offset = filter_payload.filter.query_id_offset;
 
     // Get the device descriptor pointer - dev_ptr() initializes it if needed
     const auto* dev_desc = dataset_desc.dev_ptr(stream);
@@ -932,7 +932,7 @@ void select_and_run(
                             query_id_offset,
                             dev_desc,
                             static_cast<IndexT>(graph.extent(0)),
-                            filter_payload);
+                            filter_payload.filter);
       },
       kernel.handle);
   }

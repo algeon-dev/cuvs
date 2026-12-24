@@ -141,7 +141,7 @@ void compute_distance_to_child_nodes_jit(
     result_indices_ptr,
     result_distances_ptr,
     ldd,
-    filter_payload);
+    filter_payload.filter);
 }
 
 // JIT version of apply_filter
@@ -158,7 +158,7 @@ void apply_filter_jit(const SourceIndexT* source_indices_ptr,
                       std::shared_ptr<rtcx::algorithm_launcher> const& launcher)
 {
   const auto filter_payload = extract_cagra_sample_filter<SourceIndexT>(sample_filter, cuda_stream);
-  const auto effective_query_id_offset = query_id_offset + filter_payload.query_id_offset;
+  const auto effective_query_id_offset = query_id_offset + filter_payload.filter.query_id_offset;
 
   const std::uint32_t block_size = 256;
   const std::uint32_t grid_size  = raft::ceildiv(num_queries * result_buffer_size, block_size);
@@ -176,7 +176,7 @@ void apply_filter_jit(const SourceIndexT* source_indices_ptr,
     result_buffer_size,
     num_queries,
     effective_query_id_offset,
-    filter_payload);
+    filter_payload.filter);
 }
 
 }  // namespace cuvs::neighbors::cagra::detail::multi_kernel_search
