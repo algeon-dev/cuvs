@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "../../src/neighbors/detail/knn_brute_force.cuh"
 #include "../test_utils.cuh"
 #include "./knn_utils.cuh"
 #include <cuvs/distance/distance.hpp>
@@ -12,13 +13,17 @@
 #include <cuvs/neighbors/brute_force.hpp>
 #include <raft/core/host_mdarray.hpp>
 #include <raft/core/resource/cuda_stream.hpp>
+#include <raft/core/resource/cuda_stream_pool.hpp>
 #include <raft/linalg/transpose.cuh>
 #include <raft/matrix/init.cuh>
 
 #include <cuda_fp16.h>
+#include <rmm/cuda_stream_pool.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 namespace cuvs::neighbors::brute_force {
@@ -269,6 +274,58 @@ TEST(BruteForceEqualNorms, PreservesNeighborOrdering)
                     metric == cuvs::distance::DistanceType::L2Expanded ? 5e-7 : 5e-5)
           << "metric=" << static_cast<int>(metric) << " k=" << k << " rank=" << i;
       }
+    }
+  }
+}
+
+TEST(BruteForceL2Sqrt, MergesPartitionDistances)
+{
+  raft::resources handle;
+  raft::resource::set_cuda_stream_pool(handle, std::make_shared<rmm::cuda_stream_pool>(2));
+  auto stream                 = raft::resource::get_cuda_stream(handle);
+  constexpr int64_t dim       = 2;
+  constexpr int64_t n_queries = 2;
+  constexpr int64_t k         = 2;
+  constexpr std::array dataset{0.0f, 0.0f, 8.0f, 0.0f, 3.0f, 0.0f, 12.0f, 0.0f};
+  constexpr std::array queries{-2.0f, 0.0f, 14.0f, 0.0f};
+  constexpr std::array<int64_t, n_queries * k> expected_neighbors{0, 2, 3, 1};
+  constexpr std::array<float, n_queries * k> expected_distances{2.0f, 5.0f, 2.0f, 6.0f};
+
+  rmm::device_uvector<float> device_dataset(dataset.size(), stream);
+  rmm::device_uvector<float> device_queries(queries.size(), stream);
+  rmm::device_uvector<int64_t> neighbors(n_queries * k, stream);
+  rmm::device_uvector<float> distances(n_queries * k, stream);
+  raft::update_device(device_dataset.data(), dataset.data(), dataset.size(), stream);
+  raft::update_device(device_queries.data(), queries.data(), queries.size(), stream);
+  std::vector<int64_t> sizes{2, 2};
+  std::vector<float*> partitions{device_dataset.data(), device_dataset.data() + sizes[0] * dim};
+
+  for (auto metric : {cuvs::distance::DistanceType::L2SqrtExpanded,
+                      cuvs::distance::DistanceType::L2SqrtUnexpanded}) {
+    SCOPED_TRACE(static_cast<int>(metric));
+    detail::brute_force_knn_impl<int64_t, int64_t, float, float>(handle,
+                                                                 partitions,
+                                                                 sizes,
+                                                                 dim,
+                                                                 device_queries.data(),
+                                                                 n_queries,
+                                                                 neighbors.data(),
+                                                                 distances.data(),
+                                                                 k,
+                                                                 true,
+                                                                 true,
+                                                                 nullptr,
+                                                                 metric);
+
+    std::array<int64_t, n_queries * k> actual_neighbors{};
+    std::array<float, n_queries * k> actual_distances{};
+    raft::update_host(actual_neighbors.data(), neighbors.data(), actual_neighbors.size(), stream);
+    raft::update_host(actual_distances.data(), distances.data(), actual_distances.size(), stream);
+    raft::resource::sync_stream(handle, stream);
+
+    EXPECT_EQ(actual_neighbors, expected_neighbors);
+    for (size_t i = 0; i < actual_distances.size(); ++i) {
+      EXPECT_FLOAT_EQ(actual_distances[i], expected_distances[i]) << "output index " << i;
     }
   }
 }
