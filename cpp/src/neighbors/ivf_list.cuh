@@ -50,13 +50,15 @@ list<SpecT, SizeT, SpecExtraArgs...>::list(raft::resources const& res,
     data    = raft::make_device_mdarray<value_type>(res, spec.make_list_extents(capacity));
     indices = raft::make_device_vector<index_type, SizeT>(res, capacity);
   } catch (std::bad_alloc& e) {
-    RAFT_FAIL(
+    RAFT_LOG_ERROR(
       "ivf::list: failed to allocate a big enough list to hold all data "
       "(requested size: %zu records, selected capacity: %zu records). "
       "Allocator exception: %s",
       size_t(size),
       size_t(capacity),
       e.what());
+    // The caller tells an exhausted device from other failures by the type.
+    throw;
   }
   // Fill the index buffer with a pre-defined marker for easier debugging
   raft::matrix::fill(res, indices.view(), ivf::kInvalidRecord<index_type>);

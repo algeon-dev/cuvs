@@ -28,6 +28,11 @@ Bug fixes:
   Lanczos solver with a DGKS reorthogonalization test and restarts from a random orthogonal
   vector when the Krylov space becomes invariant. Without it, spectral clustering on graphs with
   few distinct eigenvalues returns arbitrary partitions or fails to converge.
+- `cuvsIvfFlatBuild`, `cuvsIvfPqBuild` and their deserialize calls hold the new index in a
+  `std::unique_ptr` until the build succeeds. A build that threw, for example on device
+  out-of-memory, leaked the index and the device memory it had allocated.
+- `ivf::list` rethrows the allocator's `std::bad_alloc` after logging it. It raised
+  `raft::logic_error`, so `cuvsGetLastErrorKind` could not report an exhausted device.
 
 Build:
 
