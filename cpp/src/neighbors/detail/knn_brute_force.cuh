@@ -478,12 +478,14 @@ void brute_force_knn_impl(
         if (metric == cuvs::distance::DistanceType::LpUnexpanded) p = 1.0 / metricArg;
         raft::resources stream_handle(handle);
         raft::resource::set_cuda_stream(stream_handle, stream);
+        // The merge reads each partition's distances from its own output slice.
+        auto partition_distances =
+          raft::make_device_vector_view<DistType, int64_t>(out_d_ptr, n * k);
         raft::linalg::map(
           stream_handle,
-          raft::make_device_vector_view<DistType, int64_t>(res_D, n * k),
+          partition_distances,
           [p] __device__(DistType input) { return powf(fabsf(input), p); },
-          raft::make_const_mdspan(
-            raft::make_device_vector_view<const DistType, int64_t>(res_D, n * k)));
+          raft::make_const_mdspan(partition_distances));
       }
     } else {
       switch (metric) {

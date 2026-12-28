@@ -975,11 +975,12 @@ void fusedL2Knn(size_t D,
     case cuvs::distance::DistanceType::L2SqrtExpanded:
     case cuvs::distance::DistanceType::L2Expanded:
       tempWorksize =
-        cuvs::distance::getWorkspaceSize<cuvs::distance::DistanceType::L2Expanded,
-                                         value_t,
-                                         distance_t,
-                                         distance_t,
-                                         value_idx>(query, index, n_query_rows, n_index_rows, D);
+        cuvs::distance::detail::getWorkspaceSize<cuvs::distance::DistanceType::L2Expanded,
+                                                 value_t,
+                                                 distance_t,
+                                                 distance_t,
+                                                 value_idx>(
+          query, index, n_query_rows, n_index_rows, D);
       worksize = tempWorksize;
       workspace.resize(worksize, stream);
       fusedL2ExpKnn<value_t, distance_t, distance_t, value_idx, usePrevTopKs, true>(
