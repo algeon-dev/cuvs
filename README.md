@@ -47,6 +47,10 @@ Bug fixes:
   A cache kept one copy for each filter address for the life of the process, 512 bytes of device
   memory outside the memory resource for almost every search. Its static destructor also freed
   them on streams that were already destroyed, so a process could crash at its exit.
+- Multi-partition fused brute-force L2 sqrt searches (`L2SqrtExpanded` and `L2SqrtUnexpanded`)
+  apply the square root to each partition's output slice on its CUDA stream before the merge.
+  The transform previously ran on the final result buffer, so the merge read squared distances
+  and returned them instead of Euclidean distances.
 
 Build:
 
